@@ -1,6 +1,5 @@
 """
 Main training script for the LightGBM model.
-
 Uses temporal split with absolute date threshold to ensure methodologically
 correct validation without data leakage from future timestamps.
 """
@@ -17,12 +16,10 @@ from .temporal_split import get_split_date_from_ratio, temporal_split_by_date
 
 def train() -> None:
     """Runs the model training pipeline with temporal split.
-
     Loads prepared data from data/processed/, performs temporal split based on
     absolute date threshold, computes aggregate features on train split only,
     and trains a single LightGBM model. This ensures methodologically correct
     validation without data leakage from future timestamps.
-
     Note: Data must be prepared first using prepare_data.py
     """
     # Load prepared data
@@ -96,17 +93,22 @@ def train() -> None:
         config.TARGET,
         constants.COL_PREDICTION,
         constants.COL_TIMESTAMP,
+        constants.COL_BOOK_ID,
+        constants.F_BOOK_GENRES_COUNT,
+        constants.COL_PUBLISHER,
     ]
+
     features = [col for col in train_split_final.columns if col not in exclude_cols]
 
     # Exclude any remaining object columns that are not model features
     non_feature_object_cols = train_split_final[features].select_dtypes(include=["object"]).columns.tolist()
     features = [f for f in features if f not in non_feature_object_cols]
-
     X_train = train_split_final[features]
     y_train = train_split_final[config.TARGET]
     X_val = val_split_final[features]
     y_val = val_split_final[config.TARGET]
+    X_train.loc[X_train['age'] <= 3, 'age'] = X_train['age'].mean()
+
 
     print(f"Training features: {len(features)}")
 
@@ -128,13 +130,12 @@ def train() -> None:
         eval_metric=fit_params["eval_metric"],
         callbacks=fit_params["callbacks"],
     )
-
     # Evaluate the model
     val_preds = model.predict(X_val)
     rmse = np.sqrt(mean_squared_error(y_val, val_preds))
     mae = mean_absolute_error(y_val, val_preds)
     print(f"\nValidation RMSE: {rmse:.4f}, MAE: {mae:.4f}")
-
+    print(f'\nScore = {1 - (0.5 * rmse / 10 + 0.5 * mae / 10)}')
     # Save the trained model
     model_path = config.MODEL_DIR / config.MODEL_FILENAME
     model.booster_.save_model(str(model_path))
